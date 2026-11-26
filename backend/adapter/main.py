@@ -613,6 +613,86 @@ async def put_audio_cue(project_id: str, cue_id: str, request: Request):
     return {"cue": result}
 
 
+# ---- sound-design plan (Phase 5.5) ------------------------------------------
+def _sound_payload(result: dict[str, Any] | None) -> dict[str, Any]:
+    """Map a films sound-plan result to HTTP: 404 missing, 409 locked, 422 invalid."""
+    if result is None:
+        raise HTTPException(status_code=404, detail="Film project not found.")
+    status = result.get("status")
+    if status == "missing":
+        raise HTTPException(status_code=404, detail="Sound cue not found.")
+    if status == "locked":
+        raise HTTPException(status_code=409, detail={
+            "error": "sound_plan_locked",
+            "message": result.get("message", "Sound plan is approved."),
+            "hint": "Unapprove the sound plan before editing it."})
+    if status == "invalid":
+        report = result.get("report") or {}
+        raise HTTPException(status_code=422, detail={
+            "error": "sound_plan_invalid",
+            "message": "The sound plan has invalid cues.",
+            "problems": report.get("errors", []),
+            "warnings": report.get("warnings", [])})
+    return result
+
+
+@app.get("/api/films/{project_id}/sound-plan")
+async def get_sound_plan(project_id: str, request: Request):
+    await require_auth(request)
+    data = films.get_sound_plan(project_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Film project not found.")
+    return data
+
+
+@app.put("/api/films/{project_id}/sound-plan")
+async def put_sound_plan(project_id: str, request: Request):
+    await require_auth(request)
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=422, detail="Request body must be a JSON object.")
+    return _sound_payload(films.save_sound_plan(project_id, payload))
+
+
+@app.post("/api/films/{project_id}/sound-plan/validate")
+async def post_validate_sound_plan(project_id: str, request: Request):
+    await require_auth(request)
+    payload = None
+    if await request.body():
+        try:
+            payload = await request.json()
+        except Exception:
+            raise HTTPException(status_code=422, detail="Request body must be a JSON object.")
+    return _sound_payload(films.validate_sound_plan(project_id, payload))
+
+
+@app.post("/api/films/{project_id}/sound-plan/cues")
+async def post_sound_cue(project_id: str, request: Request):
+    await require_auth(request)
+    try:
+        patch = await request.json()
+    except Exception:
+        raise HTTPException(status_code=422, detail="Request body must be a JSON object.")
+    return _sound_payload(films.add_sound_cue(project_id, patch))
+
+
+@app.put("/api/films/{project_id}/sound-plan/cues/{cue_id}")
+async def put_sound_cue(project_id: str, cue_id: str, request: Request):
+    await require_auth(request)
+    try:
+        patch = await request.json()
+    except Exception:
+        raise HTTPException(status_code=422, detail="Request body must be a JSON object.")
+    return _sound_payload(films.update_sound_cue(project_id, cue_id, patch))
+
+
+@app.delete("/api/films/{project_id}/sound-plan/cues/{cue_id}")
+async def delete_sound_cue(project_id: str, cue_id: str, request: Request):
+    await require_auth(request)
+    return _sound_payload(films.delete_sound_cue(project_id, cue_id))
+
+
 # ---- dialogue pipeline (Phase 5.3) ------------------------------------------
 @app.get("/api/films/{project_id}/dialogue")
 async def get_dialogue(project_id: str, request: Request):
@@ -843,6 +923,13 @@ async def approve_artifact(project_id: str, kind: str, request: Request):
                 "error": "dialogue_invalid",
                 "problems": dialogue_data["problems"],
             })
+    if kind == "sound_plan":
+        plan = films.get_sound_plan(project_id)
+        if plan is not None and not plan["report"]["ok"]:
+            raise HTTPException(status_code=422, detail={
+                "error": "sound_plan_invalid",
+                "problems": plan["report"]["errors"],
+                "warnings": plan["report"]["warnings"]})
     entry = films.set_artifact_status(project_id, kind, "approved")
     if entry is None:
         raise HTTPException(status_code=404, detail="Artifact not found.")

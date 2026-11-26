@@ -6,6 +6,7 @@ import ShotImagePanel from './ShotImagePanel'
 import ShotVideoPanel from './ShotVideoPanel'
 import ContinuityPanel from './ContinuityPanel'
 import DialogueTakesPanel from './DialogueTakesPanel'
+import SoundDesignPanel from './SoundDesignPanel'
 import { backendClient } from '../services/backendClient'
 
 const STAGES = [
@@ -362,6 +363,19 @@ export default function CreativeStudio({ connection }) {  const [films, setFilms
               <ContinuityPanel filmId={active.id} api={backendClient} />
             </section>
             <DialogueLinesSection film={active} onChanged={withAction(refresh)} disabled={busy} />
+            <section className="rounded-2xl border border-border bg-card-bg p-4">
+              <h3 className="mb-1 text-sm font-medium">Sound Design</h3>
+              <p className="mb-3 text-xs text-muted">
+                Plan ambience, foley, SFX and music per scene. Manual planning only — never triggers generation.
+              </p>
+              <SoundDesignPanel
+                key={active.id}
+                filmId={active.id}
+                api={backendClient}
+                disabled={busy}
+                onChanged={refresh}
+              />
+            </section>
             <ShotList film={active} onChanged={withAction(refresh)} disabled={busy} />
           </div>
         )}

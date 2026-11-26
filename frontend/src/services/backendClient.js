@@ -76,8 +76,14 @@ export function isConnected() {
 
 function friendlyError(status, body) {
   const code = body?.error?.code || ''
-  const message = body?.error?.message || `Request failed with status ${status}`
-  return { status, code, message, hint: body?.error?.hint }
+  const message = body?.error?.message || body?.message || `Request failed with status ${status}`
+  return {
+    status,
+    code,
+    message,
+    hint: body?.error?.hint || body?.hint,
+    problems: body?.problems || body?.error?.problems || [],
+  }
 }
 
 async function request(path, { method = 'GET', body, formData, timeout = DEFAULT_TIMEOUT, auth = true } = {}) {
@@ -237,6 +243,45 @@ export const backendClient = {
   activateArtifactVersion(filmId, kind, version) {
     return request(`/api/films/${encodeURIComponent(filmId)}/artifacts/${kind}/versions/${version}/activate`, {
       method: 'POST',
+    })
+  },
+
+  getSoundPlan(filmId) {
+    return request(`/api/films/${encodeURIComponent(filmId)}/sound-plan`)
+  },
+
+  saveSoundPlan(filmId, cues) {
+    return request(`/api/films/${encodeURIComponent(filmId)}/sound-plan`, {
+      method: 'PUT',
+      body: { cues },
+    })
+  },
+
+  addSoundCue(filmId, patch) {
+    return request(`/api/films/${encodeURIComponent(filmId)}/sound-plan/cues`, {
+      method: 'POST',
+      body: patch,
+    })
+  },
+
+  updateSoundCue(filmId, cueId, patch) {
+    return request(
+      `/api/films/${encodeURIComponent(filmId)}/sound-plan/cues/${encodeURIComponent(cueId)}`,
+      { method: 'PUT', body: patch },
+    )
+  },
+
+  deleteSoundCue(filmId, cueId) {
+    return request(
+      `/api/films/${encodeURIComponent(filmId)}/sound-plan/cues/${encodeURIComponent(cueId)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  validateSoundPlan(filmId, cues) {
+    return request(`/api/films/${encodeURIComponent(filmId)}/sound-plan/validate`, {
+      method: 'POST',
+      body: cues === undefined ? {} : { cues },
     })
   },
 

@@ -20,10 +20,11 @@ from . import config
 from . import continuity
 from . import audio
 from . import dialogue
+from . import sound
 
 SHOT_STATUSES = ("draft", "awaiting_approval", "approved", "rejected")
 ARTIFACT_KINDS = ("concept", "treatment", "screenplay", "scene_breakdown",
-                  "storyboard", "dialogue")
+                  "storyboard", "dialogue", "sound_plan")
 ARTIFACT_STATUSES = ("draft", "approved")
 
 
@@ -944,6 +945,201 @@ class FilmStore:
                     "version_count": len(bucket["versions"]),
                 })
             return out
+
+    # ---- sound-design plan (Phase 5.5) ------------------------------------
+    def _sound_context(self, project: dict[str, Any]) -> dict[str, Any]:
+        """Reference context for validation: scenes/shots, canon characters and
+        the extracted dialogue lines (when a dialogue artifact exists)."""
+        entry = self._artifact_entry(project, "dialogue")
+        data = entry.get("data") if entry else None
+        lines = data.get("lines", []) if isinstance(data, dict) else []
+        return sound.ref_context(project, lines)
+
+    def _sound_state(self, project: dict[str, Any]) -> tuple[dict | None, list]:
+        entry = self._artifact_entry(project, "sound_plan")
+        data = entry.get("data") if entry else None
+        cues = data.get("cues") if isinstance(data, dict) else None
+        return entry, cues if isinstance(cues, list) else []
+
+    @staticmethod
+    def _sound_cue_content(cue: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in cue.items() if k not in ("id", "created_at", "updated_at")}
+
+    def _sound_content_digest(self, cues: list) -> str:
+        return sound.plan_digest([self._sound_cue_content(c) for c in cues])
+
+    def _sound_locked(self, project: dict[str, Any]) -> bool:
+        bucket = project.get("artifacts", {}).get("sound_plan")
+        if not bucket:
+            return False
+        active = self._artifact_by_version(bucket, bucket.get("active"))
+        return bool(active and active.get("status") == "approved")
+
+    def _sound_locked_result(self, project: dict[str, Any], message: str) -> dict[str, Any]:
+        _, cues = self._sound_state(project)
+        return {"status": "locked", "message": message,
+                "report": sound.validate_plan(cues, self._sound_context(project))}
+
+    @staticmethod
+    def _sound_invalid(code: str, message: str) -> dict[str, Any]:
+        return {"status": "invalid",
+                "report": {"ok": False, "cue_count": 0, "warnings": [],
+                           "errors": [{"code": code, "message": message}]}}
+
+    def _sound_save(self, project: dict[str, Any], cues: list, *,
+                    source: str = "user_edit") -> dict[str, Any]:
+        """Append a new draft version of the sound plan (lock held by caller)."""
+        self._ensure_artifacts(project)
+        bucket = project["artifacts"].setdefault(
+            "sound_plan", {"versions": [], "active": None, "approved_version": None})
+        version = max((v["version"] for v in bucket["versions"]), default=0) + 1
+        entry = {"version": version, "data": {"cues": cues}, "source": source,
+                 "status": "draft", "created_at": _now()}
+        bucket["versions"].append(entry)
+        bucket["active"] = version
+        project["updated_at"] = _now()
+        self._write(project)
+        return entry
+
+    def get_sound_plan(self, project_id: str) -> dict | None:
+        """Active sound plan plus its current validation report."""
+        with self.lock:
+            project = self._read(project_id)
+            if project is None:
+                return None
+            entry, cues = self._sound_state(project)
+            bucket = project.get("artifacts", {}).get("sound_plan") or {}
+            versions = [{"version": v["version"], "source": v["source"],
+                         "status": v["status"], "created_at": v["created_at"]}
+                        for v in bucket.get("versions", [])]
+            active_version = bucket.get("active")
+            approved_version = bucket.get("approved_version")
+        return {"kind": "sound_plan", "project_id": project_id, "cues": cues,
+                "version": entry["version"] if entry else None,
+                "status": entry["status"] if entry else None,
+                "active_version": active_version,
+                "approved_version": approved_version,
+                "versions": versions,
+                "report": sound.validate_plan(cues, self._sound_context(project))}
+
+    def add_sound_cue(self, project_id: str, patch: Any) -> dict | None:
+        """Add one cue to the draft plan (no new version when it already exists)."""
+        data = sound.normalize_cue(patch)
+        if data is None:
+            return self._sound_invalid("invalid_cue",
+                                       "Cue fields are missing, out of range or of the wrong type.")
+        with self.lock:
+            project = self._read(project_id)
+            if project is None:
+                return None
+            if self._sound_locked(project):
+                return self._sound_locked_result(project, "Sound plan is approved; unapprove it before editing.")
+            _, cues = self._sound_state(project)
+            if len(cues) >= sound.MAX_CUES:
+                return self._sound_invalid("too_many_cues",
+                                           f"A plan holds at most {sound.MAX_CUES} cues.")
+            cue = {**sound.empty_cue(), **data,
+                   "id": data.get("id") or uuid.uuid4().hex[:8],
+                   "created_at": _now(), "updated_at": _now()}
+            content = self._sound_cue_content(cue)
+            for existing in cues:
+                if self._sound_cue_content(existing) == content:
+                    return {"status": "ok", "cue": existing, "idempotent": True,
+                            "report": sound.validate_plan(cues, self._sound_context(project))}
+            candidate = cues + [cue]
+            report = sound.validate_plan(candidate, self._sound_context(project))
+            if not report["ok"]:
+                return {"status": "invalid", "report": report}
+            self._sound_save(project, candidate)
+            return {"status": "ok", "cue": cue, "idempotent": False, "report": report}
+
+    def update_sound_cue(self, project_id: str, cue_id: str, patch: Any) -> dict | None:
+        """Partial update of one cue; an identical result adds no new version."""
+        data = sound.normalize_cue(patch, partial=True)
+        if data is None:
+            return self._sound_invalid("invalid_cue",
+                                       "Cue fields are out of range or of the wrong type.")
+        with self.lock:
+            project = self._read(project_id)
+            if project is None:
+                return None
+            if self._sound_locked(project):
+                return self._sound_locked_result(project, "Sound plan is approved; unapprove it before editing.")
+            _, cues = self._sound_state(project)
+            existing = next((c for c in cues if c.get("id") == cue_id), None)
+            if existing is None:
+                return {"status": "missing"}
+            merged = {**existing, **data, "updated_at": _now()}
+            if self._sound_cue_content(merged) == self._sound_cue_content(existing):
+                return {"status": "ok", "cue": existing, "idempotent": True,
+                        "report": sound.validate_plan(cues, self._sound_context(project))}
+            candidate = [merged if c.get("id") == cue_id else c for c in cues]
+            report = sound.validate_plan(candidate, self._sound_context(project))
+            if not report["ok"]:
+                return {"status": "invalid", "report": report}
+            self._sound_save(project, candidate)
+            return {"status": "ok", "cue": merged, "idempotent": False, "report": report}
+
+    def delete_sound_cue(self, project_id: str, cue_id: str) -> dict | None:
+        with self.lock:
+            project = self._read(project_id)
+            if project is None:
+                return None
+            if self._sound_locked(project):
+                return self._sound_locked_result(project, "Sound plan is approved; unapprove it before editing.")
+            _, cues = self._sound_state(project)
+            if not any(c.get("id") == cue_id for c in cues):
+                return {"status": "missing"}
+            candidate = [c for c in cues if c.get("id") != cue_id]
+            self._sound_save(project, candidate)
+            return {"status": "ok", "deleted": cue_id,
+                    "report": sound.validate_plan(candidate, self._sound_context(project))}
+
+    def save_sound_plan(self, project_id: str, payload: Any) -> dict | None:
+        """Create or replace the plan from a whole ``{"cues": [...]}`` payload.
+
+        An identical re-save is idempotent: no new version and no duplicate cue.
+        """
+        plan = sound.normalize_plan(payload)
+        if plan is None:
+            return self._sound_invalid("invalid_plan",
+                                       f"Plan must be {{\"cues\": [...]}} with at most {sound.MAX_CUES} valid cues.")
+        cues = [{**sound.empty_cue(), **cue,
+                 "id": cue.get("id") or uuid.uuid4().hex[:8]} for cue in plan["cues"]]
+        with self.lock:
+            project = self._read(project_id)
+            if project is None:
+                return None
+            if self._sound_locked(project):
+                return self._sound_locked_result(project, "Sound plan is approved; unapprove it before editing.")
+            entry, current = self._sound_state(project)
+            report = sound.validate_plan(cues, self._sound_context(project))
+            if not report["ok"]:
+                return {"status": "invalid", "report": report}
+            if entry and self._sound_content_digest(current) == self._sound_content_digest(cues):
+                return {"status": "ok", "version": entry["version"], "idempotent": True,
+                        "cues": current, "report": report}
+            new_entry = self._sound_save(project, cues)
+            return {"status": "ok", "version": new_entry["version"], "idempotent": False,
+                    "cues": cues, "report": report}
+
+    def validate_sound_plan(self, project_id: str, payload: Any = None) -> dict | None:
+        """Dry-run validation of the stored plan or a submitted cues list."""
+        with self.lock:
+            project = self._read(project_id)
+            if project is None:
+                return None
+            if payload is None:
+                _, cues = self._sound_state(project)
+            else:
+                plan = sound.normalize_plan(payload)
+                if plan is None:
+                    return self._sound_invalid(
+                        "invalid_plan",
+                        f"Plan must be {{\"cues\": [...]}} with at most {sound.MAX_CUES} valid cues.")
+                cues = plan["cues"]
+        report = sound.validate_plan(cues, self._sound_context(project))
+        return {"status": "ok" if report["ok"] else "invalid", "report": report}
 
     # ---- scene breakdown application -------------------------------------
     def apply_breakdown(self, project_id: str) -> dict | None:

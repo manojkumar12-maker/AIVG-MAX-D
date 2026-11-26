@@ -27,6 +27,19 @@ def _now() -> float:
     return time.time()
 
 
+AUDIO_EXTS = (".wav", ".mp3", ".flac", ".ogg", ".m4a")
+VIDEO_EXTS = (".mp4", ".webm", ".gif")
+
+
+def _output_kind(filename: str) -> str:
+    lower = filename.lower()
+    if lower.endswith(AUDIO_EXTS):
+        return "audio"
+    if lower.endswith(VIDEO_EXTS):
+        return "video"
+    return "image"
+
+
 class Job:
     STATUS_ORDER = ("queued", "loading_model", "generating", "processing", "saving", "completed", "failed", "cancelled")
 
@@ -242,7 +255,7 @@ class JobManager:
     async def _collect_outputs(self, history: dict[str, Any]) -> list[dict[str, Any]]:
         raw: list[dict[str, Any]] = []
         for node_output in history.get("outputs", {}).values():
-            for key in ("images", "gifs", "videos"):
+            for key in ("images", "gifs", "videos", "audios"):
                 for item in node_output.get(key, []):
                     raw.append(item)
         return raw
@@ -262,7 +275,7 @@ class JobManager:
             (config.OUTPUT_DIR / out_name).write_bytes(content)
             saved.append({
                 "filename": out_name,
-                "type": "video" if out_name.lower().endswith((".mp4", ".webm", ".gif")) else "image",
+                "type": _output_kind(out_name),
                 "size_bytes": len(content),
             })
         if saved:

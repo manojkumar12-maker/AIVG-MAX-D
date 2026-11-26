@@ -321,6 +321,33 @@ export const backendClient = {
     )
   },
 
+  generateDialogueTts(filmId, lineId, payload) {
+    return request(
+      `/api/films/${encodeURIComponent(filmId)}/dialogue/lines/${encodeURIComponent(lineId)}/generate`,
+      { method: 'POST', body: payload, timeout: 60000 },
+    )
+  },
+
+  dialogueLineTakes(filmId, lineId) {
+    return request(
+      `/api/films/${encodeURIComponent(filmId)}/dialogue/lines/${encodeURIComponent(lineId)}/takes`,
+    )
+  },
+
+  attachDialogueTtsJob(filmId, lineId, jobId) {
+    return request(
+      `/api/films/${encodeURIComponent(filmId)}/dialogue/lines/${encodeURIComponent(lineId)}/generations/${encodeURIComponent(jobId)}/attach`,
+      { method: 'POST' },
+    )
+  },
+
+  selectDialogueTake(filmId, lineId, takeId) {
+    return request(
+      `/api/films/${encodeURIComponent(filmId)}/dialogue/lines/${encodeURIComponent(lineId)}/takes/${encodeURIComponent(takeId)}/select`,
+      { method: 'POST' },
+    )
+  },
+
   selectShotVideo(filmId, sceneId, shotId, videoId) {
     return request(
       `/api/films/${encodeURIComponent(filmId)}/scenes/${encodeURIComponent(sceneId)}/shots/${encodeURIComponent(shotId)}/videos/${encodeURIComponent(videoId)}/select`,

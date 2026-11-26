@@ -217,6 +217,7 @@ GENERATE_ROUTES = {
     "image-to-image": ("image", "image-to-image"),
     "video": ("video", "text-to-video"),
     "image-to-video": ("video", "image-to-video"),
+    "tts": ("audio", "text-to-speech"),
 }
 
 
@@ -701,6 +702,97 @@ async def update_dialogue_line(project_id: str, line_id: str, request: Request):
         raise HTTPException(status_code=404,
                             detail="Dialogue line not found or invalid patch.")
     return {"line": line}
+
+
+# ---- dialogue TTS (Phase 5.4, local voice generation) ------------------------
+@app.post("/api/films/{project_id}/dialogue/lines/{line_id}/generate")
+async def generate_dialogue_line_audio(project_id: str, line_id: str, request: Request):
+    """Submit local TTS for one dialogue line through the standard GPU queue.
+
+    Uses the existing workflow registry and JobManager; requires an `audio`
+    workflow to be registered in backend/workflows (404 with a clear hint
+    until then — no fake success). The line must exist on the dialogue
+    artifact; approved artifacts are locked against new generation.
+    """
+    await require_auth(request)
+    if films.get(project_id) is None:
+        raise HTTPException(status_code=404, detail="Film project not found.")
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="Request body must be a JSON object.")
+    dialogue_state = films.get_dialogue(project_id)
+    line = next((ln for ln in (dialogue_state or {}).get("lines", [])
+                 if ln.get("id") == line_id), None)
+    if line is None:
+        raise HTTPException(status_code=404, detail="Dialogue line not found.")
+    if dialogue_state.get("status") == "approved":
+        raise HTTPException(status_code=409, detail="Dialogue artifact is approved.")
+    payload = {**payload, "text": line["text"]}
+    try:
+        result = await _handle_generate(request, "tts", payload)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise HTTPException(status_code=404, detail={
+                "error": {
+                    "code": "no_audio_workflow",
+                    "message": "No audio workflow is registered in backend/workflows.",
+                    "hint": "Add an audio_*.json template with _meta.type 'audio' "
+                            "for your local ComfyUI TTS node set; generation stays "
+                            "unavailable until then.",
+                }
+            })
+        raise
+    gen = films.submit_dialogue_generation(project_id, line_id, result["job_id"],
+                                           {k: v for k, v in payload.items() if k != "_graph"})
+    if gen is None:
+        raise HTTPException(status_code=409, detail="Dialogue artifact is approved or line missing.")
+    return {**result, "generation": gen}
+
+
+@app.get("/api/films/{project_id}/dialogue/lines/{line_id}/takes")
+async def get_dialogue_line_takes(project_id: str, line_id: str, request: Request):
+    await require_auth(request)
+    data = films.get_dialogue_line_takes(project_id, line_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Dialogue line not found.")
+    return data
+
+
+@app.post("/api/films/{project_id}/dialogue/lines/{line_id}/takes/{take_id}/select")
+async def select_dialogue_take(project_id: str, line_id: str, take_id: str, request: Request):
+    await require_auth(request)
+    take = films.select_dialogue_take(project_id, line_id, take_id)
+    if take is None:
+        raise HTTPException(status_code=404, detail="Take not found.")
+    return {"take": take}
+
+
+@app.post("/api/films/{project_id}/dialogue/lines/{line_id}/generations/{job_id}/attach")
+async def attach_dialogue_job(project_id: str, line_id: str, job_id: str, request: Request):
+    """Sync a finished TTS job's outcome onto the dialogue line's record.
+
+    Idempotent; the UI calls it when the job poller reports completion, and it
+    doubles as status recovery after a page reload. Failed jobs record the
+    error and never produce a take.
+    """
+    await require_auth(request)
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    if job.type != "tts":
+        raise HTTPException(status_code=422, detail="Only TTS jobs can be attached to a dialogue line.")
+    output = None
+    if job.status == "completed" and job.outputs:
+        first = job.outputs[0] if isinstance(job.outputs[0], dict) else {"filename": str(job.outputs[0])}
+        output = {"filename": first.get("filename"), "url": first.get("url")}
+    entry = films.attach_dialogue_output(project_id, line_id, job_id,
+                                         status=job.status, output=output, error=job.error)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Generation record not found for this line.")
+    return {"generation": entry}
 
 
 def _raise_project_or_character_404(project_id: str, character_id: str) -> None:

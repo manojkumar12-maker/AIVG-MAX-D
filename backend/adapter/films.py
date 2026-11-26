@@ -682,6 +682,111 @@ class FilmStore:
             self._write(project)
             return line
 
+    # ---- dialogue takes (Phase 5.4, local TTS) ------------------------------
+    def submit_dialogue_generation(self, project_id: str, line_id: str,
+                                   job_id: str, params: dict[str, Any]) -> dict[str, Any] | None:
+        """Record a submitted TTS generation for one dialogue line (draft only).
+
+        Approved dialogue artifacts are locked: no new takes on approved lines.
+        The record is append-only; nothing is selected automatically.
+        """
+        with self.lock:
+            project = self._read(project_id)
+            if project is None:
+                return None
+            entry = self._artifact_entry(project, "dialogue")
+            if entry is None or entry.get("status") == "approved":
+                return None
+            line = next((ln for ln in entry["data"].get("lines", [])
+                         if ln.get("id") == line_id), None)
+            if line is None:
+                return None
+            gen = {"job_id": job_id, "status": "submitted",
+                   "params": params, "output": None, "error": None,
+                   "created_at": _now()}
+            line.setdefault("generations", []).append(gen)
+            project["updated_at"] = _now()
+            self._write(project)
+            return gen
+
+    def attach_dialogue_output(self, project_id: str, line_id: str, job_id: str,
+                               status: str, output: dict[str, Any] | None = None,
+                               error: str | None = None) -> dict[str, Any] | None:
+        """Update a submitted TTS generation with its outcome.
+
+        Append-only: a completed take is added to the line's takes and never
+        auto-selected; failed jobs record the error and never produce a take.
+        Attaching twice is idempotent. Works on approved artifacts too (the
+        outcome of an already-submitted job is recorded, but no new work).
+        """
+        with self.lock:
+            project = self._read(project_id)
+            if project is None:
+                return None
+            entry = self._artifact_entry(project, "dialogue")
+            if entry is None:
+                return None
+            line = next((ln for ln in entry["data"].get("lines", [])
+                         if ln.get("id") == line_id), None)
+            if line is None:
+                return None
+            gen = next((g for g in line.get("generations", [])
+                        if g.get("job_id") == job_id), None)
+            if gen is None:
+                return None
+            if gen.get("status") != "submitted":
+                return gen  # idempotent
+            gen["status"] = status
+            if error:
+                gen["error"] = error
+            if status == "completed" and output:
+                take = {"id": uuid.uuid4().hex[:8], "job_id": job_id,
+                        "filename": output.get("filename"),
+                        "selected": False, "created_at": _now()}
+                line.setdefault("takes", []).append(take)
+            project["updated_at"] = _now()
+            self._write(project)
+            return gen
+
+    def select_dialogue_take(self, project_id: str, line_id: str,
+                             take_id: str) -> dict[str, Any] | None:
+        """Explicit take selection. Never changes anything else; regeneration
+        never silently moves the selection."""
+        with self.lock:
+            project = self._read(project_id)
+            if project is None:
+                return None
+            entry = self._artifact_entry(project, "dialogue")
+            if entry is None:
+                return None
+            line = next((ln for ln in entry["data"].get("lines", [])
+                         if ln.get("id") == line_id), None)
+            if line is None:
+                return None
+            take = next((t for t in line.get("takes", []) if t.get("id") == take_id), None)
+            if take is None:
+                return None
+            for t in line.get("takes", []):
+                t["selected"] = t.get("id") == take_id
+            project["updated_at"] = _now()
+            self._write(project)
+            return take
+
+    def get_dialogue_line_takes(self, project_id: str, line_id: str) -> dict | None:
+        with self.lock:
+            project = self._read(project_id)
+            if project is None:
+                return None
+            entry = self._artifact_entry(project, "dialogue")
+            if entry is None:
+                return None
+            line = next((ln for ln in entry["data"].get("lines", [])
+                         if ln.get("id") == line_id), None)
+            if line is None:
+                return None
+            return {"generations": line.get("generations", []),
+                    "takes": line.get("takes", [])}
+
     # ---- artifacts (versioned creative stages) ----------------------------
     def _ensure_artifacts(self, project: dict[str, Any]) -> None:
         project.setdefault("artifacts", {})

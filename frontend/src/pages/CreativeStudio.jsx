@@ -5,6 +5,7 @@ import { EmptyState } from '../components/EmptyState'
 import ShotImagePanel from './ShotImagePanel'
 import ShotVideoPanel from './ShotVideoPanel'
 import ContinuityPanel from './ContinuityPanel'
+import DialogueTakesPanel from './DialogueTakesPanel'
 import { backendClient } from '../services/backendClient'
 
 const STAGES = [
@@ -13,6 +14,7 @@ const STAGES = [
   { kind: 'screenplay', label: 'Screenplay', hint: 'Numbered scenes with sluglines.' },
   { kind: 'scene_breakdown', label: 'Scene Breakdown', hint: 'Production breakdown per scene.' },
   { kind: 'storyboard', label: 'Storyboard', hint: 'Panels per scene with shot prompts.' },
+  { kind: 'dialogue', label: 'Dialogue', hint: 'Extracted dialogue lines with takes.' },
 ]
 
 const STAGE_ORDER = Object.fromEntries(STAGES.map((s, i) => [s.kind, i]))
@@ -174,8 +176,39 @@ function ShotList({ film, onChanged, disabled }) {
   )
 }
 
-export default function CreativeStudio({ connection }) {
-  const [films, setFilms] = useState([])
+function DialogueLinesSection({ film, onChanged, disabled }) {
+  const [lines, setLines] = useState(null)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    let live = true
+    backendClient.getArtifact(film.id, 'dialogue')
+      .then((data) => { if (live) setLines((data.data || data).lines || []) })
+      .catch(() => { if (live) setLines([]) })
+    return () => { live = false }
+  }, [film.id, film.updated_at])
+
+  if (error) return <ErrorNote error={error} />
+  if (!lines || lines.length === 0) return null
+  return (
+    <section className="rounded-2xl border border-border bg-card-bg p-4">
+      <h3 className="mb-1 text-sm font-medium">Dialogue voice takes</h3>
+      <p className="mb-3 text-xs text-muted">
+        Local text-to-speech per extracted line. Failed jobs never produce a take.
+      </p>
+      {lines.map((line) => (
+        <div key={line.id} className="mb-3 border-b border-border/60 pb-2">
+          <p className="text-xs text-secondary">
+            {line.speaker_name}{line.scene_number ? ` · scene ${line.scene_number}` : ''}: “{line.text}”
+          </p>
+          <DialogueTakesPanel filmId={film.id} line={line} onChanged={onChanged} disabled={disabled} />
+        </div>
+      ))}
+    </section>
+  )
+}
+
+export default function CreativeStudio({ connection }) {  const [films, setFilms] = useState([])
   const [activeId, setActiveId] = useState(null)
   const [title, setTitle] = useState('')
   const [logline, setLogline] = useState('')
@@ -328,6 +361,7 @@ export default function CreativeStudio({ connection }) {
               </p>
               <ContinuityPanel filmId={active.id} api={backendClient} />
             </section>
+            <DialogueLinesSection film={active} onChanged={withAction(refresh)} disabled={busy} />
             <ShotList film={active} onChanged={withAction(refresh)} disabled={busy} />
           </div>
         )}

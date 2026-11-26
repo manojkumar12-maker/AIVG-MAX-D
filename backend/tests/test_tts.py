@@ -139,13 +139,18 @@ def H():
     return {"X-Session-Token": "testtoken"}
 
 
-def test_tts_api_roundtrip_without_audio_workflow(client):
+def test_tts_api_roundtrip_without_audio_workflow(client, monkeypatch):
     from backend.adapter import main
     pid = client.post("/api/films", json={"title": "Api tts"}, headers=H()).json()["id"]
     line_id = seed_dialogue_project(main.films, pid)
+
+    # Phase 5.6 ships audio_chatterbox_tts; remove audio workflows to exercise
+    # the original guard: no audio workflow registered -> clear 404, not a fake success
+    monkeypatch.setattr(main.registry, "workflows",
+                        {k: w for k, w in main.registry.workflows.items()
+                         if w.meta["type"] != "audio"})
     client.post(f"/api/films/{pid}/dialogue/lines/{line_id}/generate", headers=H())
 
-    # no audio workflow registered -> clear 404, not a fake success
     r = client.post(f"/api/films/{pid}/dialogue/lines/{line_id}/generate",
                     headers=H(), json={})
     assert r.status_code == 404

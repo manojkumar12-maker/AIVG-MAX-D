@@ -132,6 +132,21 @@ MODELS = [
         "installed": False,
         "extra_nodes": ["AnimateDiff-Evolved", "VideoHelperSuite"],
     },
+    {
+        "id": "chatterbox_tts",
+        "name": "Chatterbox TTS (local text-to-speech)",
+        "type": "audio",
+        "file": "chatterbox/chatterbox/ve.safetensors",
+        "url": "https://huggingface.co/resemble-dev/chatterbox/resolve/main/ve.safetensors",
+        "vram_gb": 8,
+        "disk_gb": 1,
+        "license": "MIT (node code); Chatterbox model weights Apache-2.0 (ResembleAI)",
+        "license_url": "https://github.com/resemble-ai/chatterbox",
+        "recommended_for": ["LOW_VRAM", "MEDIUM_VRAM", "HIGH_VRAM"],
+        "installed": False,
+        "extra_nodes": ["ComfyUI_Fill-ChatterBox"],
+        "auto_download": True,
+    },
 ]
 
 MODEL_BY_ID = {m["id"]: m for m in MODELS}

@@ -1,0 +1,27 @@
+{
+  "_meta": {
+    "id": "audio_chatterbox_tts",
+    "name": "Chatterbox TTS (local text-to-speech, English)",
+    "type": "audio",
+    "mode": "text-to-speech",
+    "description": "Local text-to-speech with the Chatterbox model via the FL ChatterBox nodes. Generates dialogue voice takes; models download automatically on first use in ComfyUI.",
+    "requires_model": "chatterbox_tts",
+    "min_vram_gb": 8,
+    "max_seconds": 40,
+    "features": [
+      "prompt",
+      "seed",
+      "temperature"
+    ],
+    "needs_upload": false,
+    "experimental": true,
+    "install_hint": "Install the ComfyUI_Fill-ChatterBox custom nodes (notebook preset: TTS voice (Chatterbox)); the Chatterbox weights download automatically into ComfyUI/models/chatterbox/ on first use.",
+    "param_map": {
+      "prompt": { "node": "1", "field": "text" },
+      "seed": { "node": "1", "field": "seed" },
+      "temperature": { "node": "1", "field": "temperature" }
+    }
+  },
+  "1": { "class_type": "FL_ChatterboxTTSNode", "inputs": { "text": "", "exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.8, "seed": 0, "use_cpu": false, "keep_model_loaded": false } },
+  "2": { "class_type": "SaveAudio", "inputs": { "audio": ["1", 0], "filename_prefix": "OpenGenerativeAI/tts" } }
+}

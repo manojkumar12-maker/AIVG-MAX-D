@@ -141,6 +141,7 @@ then runs asynchronously; poll `GET /api/jobs/{job_id}` or subscribe to `/ws/job
 | `POST /api/generate/image-to-image` | image-to-image | `image` + `image-to-image` |
 | `POST /api/generate/video` | text-to-video | `video` + `text-to-video` |
 | `POST /api/generate/image-to-video` | image-to-video | `video` + `image-to-video` |
+| `POST /api/generate/tts` | text-to-speech | `audio` + `text-to-speech` (`audio_chatterbox_tts`) |
 
 ### Request body
 
@@ -148,13 +149,14 @@ then runs asynchronously; poll `GET /api/jobs/{job_id}` or subscribe to `/ws/job
 |---|---|---|
 | `prompt` | string | Required. |
 | `negative_prompt` | string | Used by templates that map it (SD 1.5, SDXL, video). |
-| `model` | string | Registry id (`sd15`, `sdxl`, `flux_schnell_q4`, `wan21_t2v_480p`, `wan21_i2v_480p`, `ltxvideo_2b`, `animatediff_motion_v15`). Must be installed; must match the workflow's `requires_model`. |
+| `model` | string | Registry id (`sd15`, `sdxl`, `flux_schnell_q4`, `wan21_t2v_480p`, `wan21_i2v_480p`, `ltxvideo_2b`, `animatediff_motion_v15`, `chatterbox_tts`). Must be installed; must match the workflow's `requires_model`. |
 | `workflow_id` | string | Explicit template id. Must match the endpoint's type and mode. `model` alone does not select a template; the studio picks one by model id and sends this. Without it the adapter falls back to the first non-experimental template for the mode. |
 | `width`, `height` | integer | Multiples of 8, at least 64, within the template's maximum. Defaults come from the template. |
 | `steps`, `cfg`, `seed`, `sampler`, `scheduler` | number/string | Mapped where the template supports them. |
 | `batch_size` | integer | 1-4, image workflows only. |
 | `frames`, `fps` | integer | Video workflows. `frames` must be 8 to the template's `max_frames` (default max 121). |
 | `strength` | number | Image-to-image denoise strength. |
+| `temperature` | number | TTS only. Voice variation, 0.0-2.0 (`audio_chatterbox_tts`). |
 | `image` | string | Uploaded filename for image-to-image or image-to-video. Required by those modes. |
 
 The UI may send additional fields (for example `motion_strength`); they are ignored unless the
@@ -184,6 +186,20 @@ curl -X POST "$BASE/api/generate/image" \
 Send `workflow_id` whenever you request a non-default model: the fallback picks the first
 non-experimental template for the mode (for text-to-image that is SD 1.5), and a model that does
 not match the template's `requires_model` is rejected with `422`. The studio always sends it.
+
+TTS example (requires the Chatterbox workflow; the route creates a `tts` job and, when the line
+id is supplied, records the generation on the line's take history):
+
+```bash
+curl -X POST "$BASE/api/generate/tts" \
+  -H "X-Session-Token: $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"We leave at dawn.","model":"chatterbox_tts","workflow_id":"audio_chatterbox_tts","seed":7}'
+```
+
+If the model or nodes are not installed, the same request returns `400` with
+`{"error":{"code":"missing_model"|"missing_dependency", "message":…, "hint":…}}`; the `hint`
+names the notebook preset that installs it.
 
 ## Jobs
 

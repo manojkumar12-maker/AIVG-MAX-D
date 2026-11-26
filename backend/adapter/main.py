@@ -730,7 +730,7 @@ async def generate_dialogue_line_audio(project_id: str, line_id: str, request: R
         raise HTTPException(status_code=404, detail="Dialogue line not found.")
     if dialogue_state.get("status") == "approved":
         raise HTTPException(status_code=409, detail="Dialogue artifact is approved.")
-    payload = {**payload, "text": line["text"]}
+    payload = {**payload, "prompt": line["text"], "text": line["text"]}
     try:
         result = await _handle_generate(request, "tts", payload)
     except HTTPException as exc:

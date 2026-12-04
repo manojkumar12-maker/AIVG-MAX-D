@@ -132,8 +132,10 @@ Pass the returned filename as `image` in an image-to-image or image-to-video req
 
 ## Generation
 
-All generation endpoints accept JSON and return `{"job_id": "...", "status": "queued"}`. The job
-then runs asynchronously; poll `GET /api/jobs/{job_id}` or subscribe to `/ws/jobs`.
+All `/api/generate/*` routes accept JSON and return
+`{"job_id": "...", "status": "queued", "workflow_id": "..."}`. The job then runs asynchronously;
+poll `GET /api/jobs/{job_id}` or subscribe to `/ws/jobs`. TTS is not one of these routes; see
+[Dialogue line text-to-speech](#dialogue-line-text-to-speech-local-voice-takes).
 
 | Endpoint | Kind | Workflow type + mode |
 |---|---|---|
@@ -141,7 +143,11 @@ then runs asynchronously; poll `GET /api/jobs/{job_id}` or subscribe to `/ws/job
 | `POST /api/generate/image-to-image` | image-to-image | `image` + `image-to-image` |
 | `POST /api/generate/video` | text-to-video | `video` + `text-to-video` |
 | `POST /api/generate/image-to-video` | image-to-video | `video` + `image-to-video` |
-| `POST /api/generate/tts` | text-to-speech | `audio` + `text-to-speech` (`audio_chatterbox_tts`) |
+
+Text-to-speech is not served by a `/api/generate/*` route: a voice take always belongs to a
+dialogue line of a film project, so TTS is submitted through
+`POST /api/films/{project_id}/dialogue/lines/{line_id}/generate` (see
+[Dialogue line text-to-speech](#dialogue-line-text-to-speech-local-voice-takes)).
 
 ### Request body
 
@@ -156,7 +162,6 @@ then runs asynchronously; poll `GET /api/jobs/{job_id}` or subscribe to `/ws/job
 | `batch_size` | integer | 1-4, image workflows only. |
 | `frames`, `fps` | integer | Video workflows. `frames` must be 8 to the template's `max_frames` (default max 121). |
 | `strength` | number | Image-to-image denoise strength. |
-| `temperature` | number | TTS only. Voice variation, 0.0-2.0 (`audio_chatterbox_tts`). |
 | `image` | string | Uploaded filename for image-to-image or image-to-video. Required by those modes. |
 
 The UI may send additional fields (for example `motion_strength`); they are ignored unless the
@@ -187,19 +192,136 @@ Send `workflow_id` whenever you request a non-default model: the fallback picks 
 non-experimental template for the mode (for text-to-image that is SD 1.5), and a model that does
 not match the template's `requires_model` is rejected with `422`. The studio always sends it.
 
-TTS example (requires the Chatterbox workflow; the route creates a `tts` job and, when the line
-id is supplied, records the generation on the line's take history):
-
-```bash
-curl -X POST "$BASE/api/generate/tts" \
-  -H "X-Session-Token: $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"prompt":"We leave at dawn.","model":"chatterbox_tts","workflow_id":"audio_chatterbox_tts","seed":7}'
-```
-
 If the model or nodes are not installed, the same request returns `400` with
 `{"error":{"code":"missing_model"|"missing_dependency", "message":…, "hint":…}}`; the `hint`
 names the notebook preset that installs it.
+
+### Dialogue line text-to-speech (local voice takes)
+
+TTS is not a generic `/api/generate/*` endpoint. A voice take is generated for one existing
+dialogue line of a film project, so the spoken text always comes from the line, never from the
+request.
+
+#### `POST /api/films/{project_id}/dialogue/lines/{line_id}/generate`
+
+Submits a local Chatterbox TTS job for one dialogue line through the same GPU queue as image and
+video jobs (`backend/adapter/main.py:788`). The endpoint only queues work: a `200` means the job
+was accepted, not that audio exists yet.
+
+**Authentication** — `X-Session-Token: <session token>` header (the `?token=<token>` query form is
+also accepted). Same session token as every other route, no other credentials. The token is never
+accepted in the body.
+
+**Path parameters**
+
+| Parameter | Type | Notes |
+|---|---|---|
+| `project_id` | string | Film project id, for example `0000-aa-audio-review-5-7`. |
+| `line_id` | string | Dialogue line id on the project's active dialogue artifact, for example `l1`. |
+
+**Request body** — optional JSON object. Only fields the `audio_chatterbox_tts` template maps are
+used; anything else is stored with the generation record and otherwise ignored.
+
+| Field | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `workflow_id` | string | no | the template matching `audio` + `text-to-speech` (`audio_chatterbox_tts` is the only one) | An unknown id returns `404` `missing_workflow`; a template of another type or mode returns `422`. |
+| `model` | string | no | the template's `requires_model`, `chatterbox_tts` | An unknown id returns `422`; any other id is rejected as not installed (`400`) or not runnable by this template (`422`). |
+| `seed` | integer | no | `0` | Passed to the node unchanged; `0` lets ComfyUI pick a seed. |
+| `temperature` | number | no | `0.8` | Chatterbox expressiveness; passed through without bounds checking. |
+| `prompt`, `text` | string | ignored | the dialogue line's text | Always overwritten with the line text before rendering, so the request cannot change what is spoken. |
+
+`exaggeration` and `cfg_weight` are fixed at `0.5` in the template and cannot be set through the
+API. There are no provider keys and no voice-cloning options: the take uses the Chatterbox default
+speaker. The adapter's `save_to_drive` setting is copied into the job params, not read from the
+body.
+
+**Response** — `200` returns the queued job plus the generation record appended to the line:
+
+```json
+{
+  "job_id": "j_7f3a91c2",
+  "status": "queued",
+  "workflow_id": "audio_chatterbox_tts",
+  "generation": {
+    "job_id": "j_7f3a91c2",
+    "status": "submitted",
+    "params": {"prompt": "We leave at dawn.", "text": "We leave at dawn.", "seed": 7,
+               "temperature": 0.8, "save_to_drive": false},
+    "output": null,
+    "error": null,
+    "created_at": 1764829200.123
+  }
+}
+```
+
+Three states follow, and only the last produces audio:
+
+1. **Accepted** — the response above; the job is `queued` (later `loading_model`, `generating`, …).
+   Poll `GET /api/jobs/{job_id}` or subscribe to `GET /ws/jobs`.
+2. **Completed** — the job reaches `completed` and `outputs[0]` describes a file the adapter has
+   copied into its own output directory, for example
+   `{"filename": "j_7f3a91c2_tts_00007_.flac", "type": "audio", "size_bytes": 184320}`. The name is
+   `<job_id>_<ComfyUI filename>` and the extension is whatever the `SaveAudio` node wrote; the
+   adapter accepts `.wav`, `.mp3`, `.flac`, `.ogg` and `.m4a`. Nothing is on the line yet.
+3. **Persisted take** — call `POST /api/films/{project_id}/dialogue/lines/{line_id}/generations/{job_id}/attach`
+   (idempotent). It copies the outcome onto the generation record: a completed job appends a take,
+   a failed job records `error` and never creates one.
+
+```json
+{
+  "generation": {
+    "job_id": "j_7f3a91c2",
+    "status": "completed",
+    "output": {"filename": "j_7f3a91c2_tts_00007_.flac", "url": null},
+    "error": null
+  }
+}
+```
+
+`url` is `null`: the adapter stores outputs locally instead of publishing a URL. Playback fetches
+`GET /api/output/{filename}` with the same session token (`404` for an unknown file, `422` for an
+unsafe name).
+
+`GET /api/films/{project_id}/dialogue/lines/{line_id}/takes` returns `{"generations": […],
+"takes": […]}` in append order (the studio sorts them newest first). A take is `{"id": "9c1f0ab2",
+"job_id": "j_7f3a91c2", "filename": "j_7f3a91c2_tts_00007_.flac", "selected": false, "created_at":
+1764829230.9}`. A new take never changes the selection — selection is explicit through
+`POST /api/films/{project_id}/dialogue/lines/{line_id}/takes/{take_id}/select`, which clears any
+previous selection on that line. Attaching also works on an approved artifact (it records the
+outcome of a job already submitted), but generating new work does not.
+
+**Errors** — the common envelope `{"error":{"code":…,"message":…,"hint":…}}` (see
+[Common response shapes](#common-response-shapes)):
+
+| Status | `code` | When |
+|---|---|---|
+| `401` | `invalid_token` | `Missing session token.` or `Invalid session token.` |
+| `429` | `rate_limited` | Too many requests with this token. |
+| `404` | `not_found` | `Film project not found.` |
+| `404` | `not_found` | `Dialogue line not found.` (no such `line_id` on the dialogue artifact). |
+| `404` | `missing_workflow` | An explicit `workflow_id` that does not exist. |
+| `404` | `no_audio_workflow` | No template with `_meta.type` `audio` and mode `text-to-speech` is registered in `backend/workflows`; the `hint` explains how to add one. |
+| `409` | (see note) | `Dialogue artifact is approved.` — approved dialogue is locked; unapprove it before generating. |
+| `400` | `missing_model` | The `chatterbox_tts` file is not visible in ComfyUI's model listing. `hint` names the expected file and the notebook preset. Because that listing is read live, a stopped ComfyUI also lands here. |
+| `400` | `missing_dependency` | `FL_ChatterboxTTS` or `SaveAudio` is missing from the ComfyUI node catalog; `hint` names the missing classes and the custom-node install. Requires a reachable ComfyUI to detect. |
+| `400` | `insufficient_vram` | ComfyUI reports a GPU smaller than the template's `min_vram_gb` (`8`); the check is skipped when no VRAM figure is available. |
+| `422` | `validation` | Body is not a JSON object, an unknown `model` id, a `model` the template cannot run, or a `workflow_id` whose type/mode does not match. |
+| `500` | — | ComfyUI stopped answering between validation and graph submission (unhandled `ComfyUIError`, plain `{"detail":"Internal Server Error"}`). Retry once ComfyUI is healthy. |
+
+A `409` here is raised as a plain string detail, so the shared handler reports it under the generic
+`queue_full` code and the real reason is in `message`; read `message`, not `code`. Job failures
+after acceptance never change the HTTP result of this call — they appear as `status: "failed"` plus
+`error` on the job and the generation record.
+
+**Example**
+
+```bash
+# PROJECT_ID and LINE_ID come from GET /api/films/{project_id}/dialogue ($PROJECT_ID)
+curl -X POST "$BASE/api/films/$PROJECT_ID/dialogue/lines/$LINE_ID/generate" \
+  -H "X-Session-Token: $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"seed":7,"temperature":0.8}'
+```
 
 ## Jobs
 

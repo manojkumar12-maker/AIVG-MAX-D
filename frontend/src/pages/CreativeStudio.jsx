@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { BookOpen, CheckCircle2, ChevronDown, Film, Loader2, RefreshCw, Undo2, Wand2 } from 'lucide-react'
 import StudioShell from '../components/StudioShell'
+import AudioReviewPanel from './AudioReviewPanel'
 import { EmptyState } from '../components/EmptyState'
 import ShotImagePanel from './ShotImagePanel'
 import ShotVideoPanel from './ShotVideoPanel'
@@ -177,7 +178,7 @@ function ShotList({ film, onChanged, disabled }) {
   )
 }
 
-function DialogueLinesSection({ film, onChanged, disabled }) {
+function DialogueLinesSection({ film, onChanged, onAudioChanged, disabled }) {
   const [lines, setLines] = useState(null)
   const [error, setError] = useState(null)
 
@@ -202,7 +203,7 @@ function DialogueLinesSection({ film, onChanged, disabled }) {
           <p className="text-xs text-secondary">
             {line.speaker_name}{line.scene_number ? ` · scene ${line.scene_number}` : ''}: “{line.text}”
           </p>
-          <DialogueTakesPanel filmId={film.id} line={line} onChanged={onChanged} disabled={disabled} />
+          <DialogueTakesPanel filmId={film.id} line={line} onChanged={onChanged} onAudioChanged={onAudioChanged} disabled={disabled} />
         </div>
       ))}
     </section>
@@ -218,6 +219,9 @@ export default function CreativeStudio({ connection }) {  const [films, setFilms
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [artifactKinds, setArtifactKinds] = useState([])
+  // Parent-owned Audio Review refresh counter. Bumped when a successful TTS
+  // attach lands, so the review re-reads the dialogue artifact without polling.
+  const [audioRefresh, setAudioRefresh] = useState(0)
 
   const active = films.find((f) => f.id === activeId) || null
 
@@ -260,6 +264,8 @@ export default function CreativeStudio({ connection }) {  const [films, setFilms
       setBusy(false)
     }
   }
+
+  const audioChanged = useCallback(() => setAudioRefresh((n) => n + 1), [])
 
   if (!connection.isConnected) {
     return (
@@ -362,7 +368,7 @@ export default function CreativeStudio({ connection }) {  const [films, setFilms
               </p>
               <ContinuityPanel filmId={active.id} api={backendClient} />
             </section>
-            <DialogueLinesSection film={active} onChanged={withAction(refresh)} disabled={busy} />
+            <DialogueLinesSection film={active} onChanged={withAction(refresh)} onAudioChanged={audioChanged} disabled={busy} />
             <section className="rounded-2xl border border-border bg-card-bg p-4">
               <h3 className="mb-1 text-sm font-medium">Sound Design</h3>
               <p className="mb-3 text-xs text-muted">
@@ -374,6 +380,19 @@ export default function CreativeStudio({ connection }) {  const [films, setFilms
                 api={backendClient}
                 disabled={busy}
                 onChanged={refresh}
+              />
+            </section>
+            <section className="rounded-2xl border border-border bg-card-bg p-4">
+              <h3 className="mb-1 text-sm font-medium">Audio Review</h3>
+              <p className="mb-3 text-xs text-muted">
+                Review generated voice takes per dialogue line. Failed attempts stay listed as failures; nothing here triggers generation.
+              </p>
+              <AudioReviewPanel
+                key={active.id}
+                filmId={active.id}
+                disabled={busy}
+                onChanged={refresh}
+                refreshSignal={audioRefresh}
               />
             </section>
             <ShotList film={active} onChanged={withAction(refresh)} disabled={busy} />

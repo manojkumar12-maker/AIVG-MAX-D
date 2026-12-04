@@ -8,7 +8,7 @@ import backendClient, { getToken } from '../services/backendClient'
  * user pick which take is the line's preferred audio. Hidden until an audio
  * workflow is registered on the backend — no fake UI, no fake progress.
  */
-export default function DialogueTakesPanel({ filmId, line, onChanged, disabled }) {
+export default function DialogueTakesPanel({ filmId, line, onChanged, onAudioChanged, disabled }) {
   const [takes, setTakes] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -17,6 +17,12 @@ export default function DialogueTakesPanel({ filmId, line, onChanged, disabled }
 
   const activeGeneration = (line.generations || []).find((g) => g.status === 'submitted')
   const selectedId = (line.takes || []).find((t) => t.selected)?.id || null
+
+  // Latest callbacks, so the poll effect depends only on the job it polls.
+  // Listing them as deps restarts the poll on every parent render, and the
+  // cleanup marks the in-flight tick cancelled before its attach POST is sent.
+  const notifyRef = useRef({ onChanged, onAudioChanged })
+  notifyRef.current = { onChanged, onAudioChanged }
 
   useEffect(() => {
     let live = true
@@ -36,7 +42,8 @@ export default function DialogueTakesPanel({ filmId, line, onChanged, disabled }
         if (cancelled) return
         if (['completed', 'failed', 'cancelled'].includes(job.status)) {
           await backendClient.attachDialogueTtsJob(filmId, line.id, activeGeneration.job_id)
-          onChanged?.()
+          notifyRef.current.onAudioChanged?.()
+          notifyRef.current.onChanged?.()
           return
         }
       } catch {
@@ -46,7 +53,7 @@ export default function DialogueTakesPanel({ filmId, line, onChanged, disabled }
     }
     let timer = setTimeout(tick, 2500)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [activeGeneration?.job_id, filmId, line.id, onChanged])
+  }, [activeGeneration?.job_id, filmId, line.id])
 
   const generate = async () => {
     setBusy(true)
@@ -57,6 +64,7 @@ export default function DialogueTakesPanel({ filmId, line, onChanged, disabled }
       const job = await backendClient.getJob(result.job_id)
       if (['completed', 'failed', 'cancelled'].includes(job.status)) {
         await backendClient.attachDialogueTtsJob(filmId, line.id, result.job_id)
+        onAudioChanged?.()
         onChanged?.()
       }
     } catch (err) {
@@ -79,6 +87,7 @@ export default function DialogueTakesPanel({ filmId, line, onChanged, disabled }
   const select = async (takeId) => {
     try {
       await backendClient.selectDialogueTake(filmId, line.id, takeId)
+      onAudioChanged?.()
       onChanged?.()
     } catch (err) {
       setError(err?.message || 'Selection failed.')

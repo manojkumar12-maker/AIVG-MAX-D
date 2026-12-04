@@ -22,7 +22,7 @@ def test_tts_render_maps_prompt_seed_temperature():
     wf = workflows_mod.WorkflowRegistry().get("audio_chatterbox_tts")
     graph = wf.render({"prompt": "We leave at dawn.", "seed": 7,
                        "temperature": 0.6, "frames": 16}, {})
-    assert graph["1"]["class_type"] == "FL_ChatterboxTTSNode"
+    assert graph["1"]["class_type"] == "FL_ChatterboxTTS"
     assert graph["1"]["inputs"]["text"] == "We leave at dawn."
     assert graph["1"]["inputs"]["seed"] == 7
     assert graph["1"]["inputs"]["temperature"] == 0.6
@@ -62,7 +62,7 @@ def _patch_installed(monkeypatch, main):
 
     async def fake_object_info():
         return {
-            "FL_ChatterboxTTSNode": {"input": {"required": {}}},
+            "FL_ChatterboxTTS": {"input": {"required": {}}},
             "SaveAudio": {"input": {"required": {}}},
         }
 
@@ -99,7 +99,7 @@ def test_tts_route_end_to_end_when_installed(client):
     job = main.jobs.get(body["job_id"])
     assert job is not None and job.type == "tts"
     graph = job.params["_graph"]
-    assert graph["1"]["class_type"] == "FL_ChatterboxTTSNode"
+    assert graph["1"]["class_type"] == "FL_ChatterboxTTS"
     assert graph["1"]["inputs"]["text"] == "We leave at dawn."
     assert graph["1"]["inputs"]["seed"] == 7
     # the generation is recorded on the line's take history

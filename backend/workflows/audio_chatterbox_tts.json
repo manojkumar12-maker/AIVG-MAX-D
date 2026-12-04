@@ -22,6 +22,6 @@
       "temperature": { "node": "1", "field": "temperature" }
     }
   },
-  "1": { "class_type": "FL_ChatterboxTTSNode", "inputs": { "text": "", "exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.8, "seed": 0, "use_cpu": false, "keep_model_loaded": false } },
+  "1": { "class_type": "FL_ChatterboxTTS", "inputs": { "text": "", "exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.8, "seed": 0, "use_cpu": false, "keep_model_loaded": false } },
   "2": { "class_type": "SaveAudio", "inputs": { "audio": ["1", 0], "filename_prefix": "OpenGenerativeAI/tts" } }
 }

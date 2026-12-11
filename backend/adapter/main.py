@@ -194,8 +194,10 @@ async def _models_payload() -> dict[str, Any]:
     comfy_models = await comfy.list_models()
     available_files = [f for files in comfy_models.values() for f in files]
     for model in models_registry.MODELS:
-        filename = model["file"].split("/")[-1]
-        model["installed"] = any(filename in f for f in available_files)
+        model["installed"] = all(
+            any(rel.split("/")[-1] in f for f in available_files)
+            for rel in models_registry.model_files(model)
+        )
     return {"models": models_registry.MODELS}
 
 
@@ -228,7 +230,14 @@ async def _handle_generate(request: Request, kind: str, payload: dict[str, Any])
     if not candidates:
         raise HTTPException(status_code=404, detail=f"No workflow registered for {kind}.")
     models_resp = await _models_payload()
-    model_file_map = {m["id"]: m["file"] for m in models_resp["models"] if m["installed"]}
+    # ComfyUI loaders resolve names relative to their own model folder, so the
+    # graph needs the bare filename (e.g. "sd_xl_base_1.0.safetensors"), never
+    # the registry's folder-prefixed path (e.g. "checkpoints/sd_xl_base_1.0...").
+    model_file_map = {
+        m["id"]: m["file"].split("/", 1)[-1]
+        for m in models_resp["models"]
+        if m["installed"]
+    }
     workflow_id = payload.get("workflow_id")
     if workflow_id:
         wf = registry.get(workflow_id)

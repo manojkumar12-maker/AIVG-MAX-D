@@ -60,6 +60,9 @@ class ComfyUIClient:
             ("UNETLoader", "unet_name", "diffusion_models"),
             ("UnetLoaderGGUF", "unet_name", "diffusion_models"),
             ("CLIPLoader", "clip_name", "text_encoders"),
+            ("CLIPLoaderGGUF", "clip_name", "text_encoders"),
+            ("CLIPVisionLoader", "clip_name", "clip_vision"),
+            ("ADE_AnimateDiffLoaderGen1", "model_name", "animatediff_models"),
             ("VAELoader", "vae_name", "vae"),
         ):
             choices = info.get(node, {}).get("input", {}).get("required", {}).get(field)

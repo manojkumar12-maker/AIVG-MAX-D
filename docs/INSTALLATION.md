@@ -12,8 +12,8 @@ runtime at a time). The adapter and tests can also run locally without a GPU.
 | GPU backend | A Google account with Colab (free T4 is fine for SDXL images) |
 | Models | Downloaded by the notebook; no API key is required |
 
-For video and FLUX you also need ComfyUI custom nodes; see
-[Workflows and models](WORKFLOWS.md).
+The notebook auto-installs the ComfyUI custom nodes that FLUX and Wan need; only AnimateDiff
+requires a manual pack. See [Workflows and models](WORKFLOWS.md).
 
 ## 1. Publish the frontend
 

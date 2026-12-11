@@ -64,12 +64,16 @@ MODELS = [
     },
     {
         "id": "flux_schnell_q4",
-        "name": "FLUX.1 schnell (FP8/quantized)",
+        "name": "FLUX.1 schnell (Q4_0 GGUF)",
         "type": "image",
-        "file": "diffusion_models/flux1-schnell-q4_0.gguf",
+        "file": "diffusion_models/flux1-schnell-Q4_0.gguf",
+        "additional_files": [
+            "text_encoders/t5-v1_1-xxl-encoder-Q5_K_M.gguf",
+            "vae/ae.safetensors",
+        ],
         "url": "https://huggingface.co/city96/FLUX.1-schnell-gguf/resolve/main/flux1-schnell-Q4_0.gguf",
         "vram_gb": 12,
-        "disk_gb": 7,
+        "disk_gb": 12,
         "license": "FLUX.1 [schnell] Non-Commercial License (Apache-2.0 weights, artifacts restricted; check before commercial use)",
         "license_url": "https://huggingface.co/black-forest-labs/FLUX.1-schnell/blob/main/LICENSE.md",
         "recommended_for": ["MEDIUM_VRAM", "HIGH_VRAM"],
@@ -152,7 +156,14 @@ MODELS = [
 MODEL_BY_ID = {m["id"]: m for m in MODELS}
 
 
+def model_files(model: dict) -> list[str]:
+    """Every file a model needs, as registry-relative paths."""
+    return [model["file"], *model.get("additional_files", [])]
+
+
 def installed_ids(comfy_models: list[str]) -> None:
-    """Mark registry entries installed when ComfyUI reports their file."""
+    """Mark registry entries installed when ComfyUI reports every required file."""
     for m in MODELS:
-        m["installed"] = any(m["file"] in c or c.endswith(m["file"].split("/")[-1]) for c in comfy_models)
+        m["installed"] = all(
+            any(rel.split("/")[-1] in c for c in comfy_models) for rel in model_files(m)
+        )

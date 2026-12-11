@@ -212,6 +212,23 @@ class TestGeneration:
         assert out.status_code == 200 and out.content.startswith(b"\x89PNG")
         assert (await client.get("/api/output/..%2Fstate%2Fjobs.json", headers=H)).status_code in (404, 422)
 
+    async def test_model_filename_has_no_folder_prefix(self, client, monkeypatch):
+        from backend.adapter import main as main_mod
+        captured = {}
+        real_submit = main_mod.jobs.submit
+
+        def spy(job_type, params):
+            captured["graph"] = params["_graph"]
+            return real_submit(job_type, params)
+
+        monkeypatch.setattr(main_mod.jobs, "submit", spy)
+        resp = await client.post("/api/generate/image", headers=H, json={
+            "prompt": "cube", "width": 512, "height": 512, "model": "sd15"})
+        assert resp.status_code == 200, resp.text
+        ckpt = captured["graph"]["0"]["inputs"]["ckpt_name"]
+        assert ckpt == "v1-5-pruned-emaonly-fp16.safetensors"
+        assert "/" not in ckpt
+
     async def test_validation_rejects_bad_dimensions(self, client):
         resp = await client.post("/api/generate/image", headers=H, json={
             "prompt": "x", "width": 511, "height": 512, "model": "sd15"})

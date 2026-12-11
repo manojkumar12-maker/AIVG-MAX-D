@@ -41,7 +41,8 @@ python -m pytest backend/tests -q
   runtime and stored outside git.
 - Adding a model: add an entry in `backend/adapter/models_registry.py` (with its licence), a
   workflow JSON in `backend/workflows/`, and a download preset in notebook cell C if it should be
-  downloadable from Colab. Run the tests — they verify every workflow resolves its model.
+  downloadable from Colab. Use the same filename and folder in all three places;
+  `backend/tests/test_consistency.py` fails if they drift.
 - Documentation lives in `docs/`; update the relevant page when behaviour changes.
 
 ## Licence

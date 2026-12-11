@@ -24,3 +24,4 @@ Start here: `docs/INSTALLATION.md`, then `docs/COLAB_SETUP.md`.
 Operate and debug: `docs/API.md`, `docs/SECURITY.md`, `docs/WORKFLOWS.md`, `docs/TROUBLESHOOTING.md`.
 
 Run the tests locally: `python -m pytest backend/tests -q` (from the repository root).
+`backend/tests/test_consistency.py` guards notebook/registry/template filename alignment.

@@ -67,11 +67,15 @@ Open https://manojkumar12-maker.github.io/AIVG-MAX-D/, paste the URL and token f
 | SD 1.5 | any GPU (T4 is fine) | SD 1.5 checkpoint, ~2 GB |
 | Pony Diffusion V6 XL | ~12 GB VRAM | Pony V6 XL (SDXL-based), ~6.9 GB |
 | SDXL | ~12 GB VRAM | SDXL base, ~6.9 GB |
-| SDXL + FLUX schnell Q4 | ~16 GB | SDXL + FLUX Q4 + T5 + VAE |
+| SDXL + FLUX schnell Q4 | ~16 GB | SDXL + FLUX Q4_0 + T5 Q5_K_M + VAE |
 | Everything incl. Wan 2.1 video | ~24 GB | SDXL + Wan 2.1 text-to-video stack |
 
 On a free T4 (about 15 GB), use **SD 1.5**, **Pony V6 XL** or **SDXL**. Pony works best when your
 prompt includes its score tags (`score_9`, `score_8_up`, `score_7_up`).
+
+Cell D auto-installs the custom ComfyUI nodes each preset needs (ComfyUI-GGUF for FLUX,
+VideoHelperSuite for Wan) and saves every file under the exact name/folder the backend expects.
+`backend/tests/test_consistency.py` fails if the notebook, registry and workflow templates drift.
 
 ## Run locally
 

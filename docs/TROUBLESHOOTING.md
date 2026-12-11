@@ -33,21 +33,24 @@ The job error names what is missing.
 
 - **Missing model.** Check `GET /api/models`; `installed` must be `true`. The file must be in the
   folder ComfyUI scans and the filename must match the registry/template. See
-  [WORKFLOWS.md](WORKFLOWS.md#known-filename-mismatches).
+  [WORKFLOWS.md](WORKFLOWS.md#filenames-and-folders).
 - **Missing node class.** Install the pack named in the hint (ComfyUI-GGUF, VideoHelperSuite,
   AnimateDiff-Evolved), then restart ComfyUI by re-running cell E.
 
-## SD 1.5 downloads but shows "not installed"
+## A model downloads but shows "not installed"
 
-Known mismatch: the notebook saves `sd_v1-5_pruned_emaonly_fp16.safetensors`; the registry and
-workflow expect `v1-5-pruned-emaonly-fp16.safetensors`. Rename the file in
-`ComfyUI/models/checkpoints/` (and the Drive cache) or use SDXL.
+The notebook now saves every preset file under the exact name and folder the registry and workflow
+templates use, so this should not happen for the shipped presets. If you downloaded weights by hand,
+confirm the file lives in the folder ComfyUI scans and that its name matches
+[WORKFLOWS.md](WORKFLOWS.md#filenames-and-folders). FLUX also needs both the T5 encoder
+(`text_encoders/t5-v1_1-xxl-encoder-Q5_K_M.gguf`) and `vae/ae.safetensors`, not just the UNet.
 
 ## FLUX fails after downloading
 
-The notebook's FLUX files do not currently match the template's expected names/folders (Q4_K_S vs
-Q4_0, fp8 T5 vs GGUF text encoder, `ae_schnell` vs `ae`). See
-[WORKFLOWS.md](WORKFLOWS.md#known-filename-mismatches). Use SDXL until they are aligned.
+Make sure the **SDXL + FLUX schnell Q4** preset was used end to end: it downloads the Q4_0 GGUF, the
+Q5_K_M T5 encoder and `ae.safetensors`, and installs ComfyUI-GGUF automatically. If you installed the
+files manually, match the names in [WORKFLOWS.md](WORKFLOWS.md#filenames-and-folders) and restart
+ComfyUI so its folder listings refresh.
 
 ## Video generation fails immediately
 

@@ -130,14 +130,22 @@ class WorkflowRegistry:
                 "Required ComfyUI node is missing. Install the dependency from the notebook and restart the backend.",
                 hint=f"Missing custom node classes: {', '.join(missing)}. {wf.meta.get('install_hint', '')}".strip(),
             )
-        # Check the model file exists in the relevant ComfyUI folder listing.
+        # Check every file the model needs exists in the relevant ComfyUI folder.
         model = models_registry.MODEL_BY_ID.get(wf.meta.get("requires_model"))
         if model:
-            folder = model["file"].split("/")[0]
-            available = comfy_models.get(folder, [])
-            if not any(model["file"].split("/")[-1] in a for a in available):
+            missing_files = []
+            for rel in models_registry.model_files(model):
+                folder, _, basename = rel.partition("/")
+                basename = rel.split("/")[-1]
+                available = comfy_models.get(folder, [])
+                if not any(basename in a for a in available):
+                    missing_files.append(rel)
+            if missing_files:
                 raise WorkflowValidationError(
                     "missing_model",
                     "This workflow requires a model that is not installed.",
-                    hint=f"Expected file {model['file']}. {wf.meta.get('install_hint', '')}".strip(),
+                    hint=(
+                        f"Missing file(s): {', '.join(missing_files)}. "
+                        f"{wf.meta.get('install_hint', '')}"
+                    ).strip(),
                 )

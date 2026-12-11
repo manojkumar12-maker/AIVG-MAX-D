@@ -24,7 +24,7 @@
     }
   },
   "0": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "flux1-schnell-Q4_0.gguf"}},
-  "10": {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": "t5-v1_1-xxl-encoder-Q5_1.gguf", "type": "flux"}},
+  "10": {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": "t5-v1_1-xxl-encoder-Q5_K_M.gguf", "type": "flux"}},
   "11": {"class_type": "VAELoader", "inputs": {"vae_name": "ae.safetensors"}},
   "1": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["10", 0]}},
   "12": {"class_type": "FluxGuidance", "inputs": {"guidance": 3.5, "conditioning": ["1", 0]}},

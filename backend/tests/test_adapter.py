@@ -396,6 +396,38 @@ class TestGeneration:
             "prompt": "x", "model": "sdxl", "strength": 0.6})
         assert resp.status_code == 422
 
+    async def test_i2i_stages_upload_into_comfyui(self, client, monkeypatch):
+        from backend.adapter import main as main_mod
+        data, mime = PNG
+        up = await client.post("/api/upload", headers=H, files={"file": ("pic.png", data, mime)})
+        assert up.status_code == 200, up.text
+        name = up.json()["filename"]
+
+        staged = {}
+
+        async def fake_upload(filename, content, mime_type):
+            staged["filename"] = filename
+            return "comfy_" + filename
+
+        monkeypatch.setattr(main_mod.comfy, "upload", fake_upload)
+
+        captured = {}
+        real_submit = main_mod.jobs.submit
+
+        def spy(job_type, params):
+            captured["graph"] = params["_graph"]
+            return real_submit(job_type, params)
+
+        monkeypatch.setattr(main_mod.jobs, "submit", spy)
+        resp = await client.post("/api/generate/image-to-image", headers=H, json={
+            "prompt": "paint it", "model": "sdxl", "workflow_id": "image_sdxl_i2i",
+            "image": name, "strength": 0.6})
+        assert resp.status_code == 200, resp.text
+        assert staged["filename"] == name
+        images = [n["inputs"]["image"] for n in captured["graph"].values()
+                  if n.get("class_type") == "LoadImage"]
+        assert images and images[0] == "comfy_" + name
+
     async def test_upload_rejects_non_image(self, client):
         resp = await client.post("/api/upload", headers=H, files={"file": ("evil.png", b"#!/bin/sh", "image/png")})
         assert resp.status_code == 422

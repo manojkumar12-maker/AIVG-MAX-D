@@ -269,6 +269,27 @@ async def _handle_generate(request: Request, kind: str, payload: dict[str, Any])
             )
 
     registry.validate(wf, payload, model_file_map)
+
+    # Upload-based workflows (image-to-image / image-to-video) receive a filename
+    # returned by POST /api/upload, which lives in the adapter's upload dir.
+    # ComfyUI's LoadImage nodes only resolve names inside ComfyUI's own input
+    # folder, so push the bytes there first and render with the server-side name.
+    # Callers that already staged an image (e.g. shot video) pass a ComfyUI name
+    # that is not in the upload dir, so they are left untouched.
+    if wf.meta.get("needs_upload") and payload.get("image"):
+        upload_path = (config.UPLOAD_DIR / _safe_filename(str(payload["image"]))).resolve()
+        if config.UPLOAD_DIR.resolve() in upload_path.parents and upload_path.is_file():
+            data = upload_path.read_bytes()
+            try:
+                payload["image"] = await comfy.upload(
+                    upload_path.name, data, _sniff_mime(data) or "image/png"
+                )
+            except ComfyUIError as exc:
+                raise HTTPException(
+                    status_code=502,
+                    detail={"error": {"code": "comfyui_error", "message": str(exc)}},
+                )
+
     graph = wf.render(payload, model_file_map)
     if _load_settings().get("low_vram"):
         _apply_low_vram(graph, wf)

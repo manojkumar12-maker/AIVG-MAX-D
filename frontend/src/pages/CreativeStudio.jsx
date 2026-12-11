@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { BookOpen, CheckCircle2, ChevronDown, Film, Loader2, RefreshCw, Undo2, Wand2 } from 'lucide-react'
 import StudioShell from '../components/StudioShell'
 import AudioReviewPanel from './AudioReviewPanel'
@@ -222,8 +223,17 @@ export default function CreativeStudio({ connection }) {  const [films, setFilms
   // Parent-owned Audio Review refresh counter. Bumped when a successful TTS
   // attach lands, so the review re-reads the dialogue artifact without polling.
   const [audioRefresh, setAudioRefresh] = useState(0)
+  const [searchParams] = useSearchParams()
+  const focus = searchParams.get('focus')
 
   const active = films.find((f) => f.id === activeId) || null
+
+  // Deep links from the sidebar (#/creative?focus=storyboard) jump to that stage.
+  useEffect(() => {
+    if (!focus) return
+    const el = document.getElementById(`step-${focus}`)
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [focus, activeId])
 
   const refresh = async () => {
     try {
@@ -349,7 +359,13 @@ export default function CreativeStudio({ connection }) {  const [films, setFilms
         {active && (
           <div className="space-y-3">
             {STAGES.sort((a, b) => STAGE_ORDER[a.kind] - STAGE_ORDER[b.kind]).map((s) => (
-              <ArtifactPanel key={s.kind} film={active} exists={artifactKinds.includes(s.kind)} {...s} onAction={withAction} busy={busy} />
+              <div
+                key={s.kind}
+                id={`step-${s.kind}`}
+                className={`scroll-mt-20 rounded-2xl ${focus === s.kind ? 'ring-2 ring-primary/50' : ''}`}
+              >
+                <ArtifactPanel film={active} exists={artifactKinds.includes(s.kind)} {...s} onAction={withAction} busy={busy} />
+              </div>
             ))}
             {active.approved_shots === 0 && (
               <button
